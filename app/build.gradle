@@ -1,0 +1,51 @@
+plugins { id 'com.android.application' }
+
+// Optional, both ignored by git: signing.properties (storeFile, storePassword, keyAlias, keyPassword)
+// and places.txt (work places for the briefcase button, one "Name|Address" per line).
+def keyProps = new Properties()
+def keyFile = rootProject.file('signing.properties')
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
+def placesFile = rootProject.file('places.txt')
+def places = placesFile.exists() && !project.hasProperty('publicBuild') ? placesFile.readLines('UTF-8').findAll { it.contains('|') } : []
+def quote = { '"' + it.trim().replace('\\', '\\\\').replace('"', '\\"') + '"' }
+
+android {
+    namespace 'io.richardapplegate.trucklauncher'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.richardapplegate.trucklauncher'
+        minSdk 29
+        targetSdk 33
+        versionCode 9
+        versionName "0.4.1"
+        buildConfigField 'String[]', 'WORK_PLACES', '{' + places.collect(quote).join(', ') + '}'
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile file(keyProps['storeFile'])
+                storePassword keyProps['storePassword']
+                keyAlias keyProps['keyAlias']
+                keyPassword keyProps['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (keyFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    lint { disable 'ExpiredTargetSdkVersion' }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
