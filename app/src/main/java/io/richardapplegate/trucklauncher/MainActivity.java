@@ -89,11 +89,13 @@ public class MainActivity extends Activity {
     private int tab;
     private TextView clock, topWeather, strip, bigSpeed;
     private FrameLayout mapSlot;
-    private boolean panel, leaving, started, settled;
+    private boolean panel, leaving, started, settled, asking, mapPending;
     private AlertDialog dialog;
     private float scale = 1;
-    private long mapShownAt = -100000;
+    private long mapShownAt = -100000, leftAt, reopenFrom = -100000;
+    private int reopened;
     private final Runnable showMap = this::showMap;
+    private final Runnable mapWorked = this::mapWorked;
 
     // Music
     private MediaSessionManager sessions;
@@ -201,7 +203,18 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) { return false; }
     }
 
-    private boolean canWindow() { return windowsAllowed() && !prefs.getBoolean("windowFailed", false); }
+    /** False only when the page is laid out and leaves too little room for a usable map. */
+    private boolean slotFits() {
+        return mapSlot == null || mapSlot.getWidth() == 0 || (mapSlot.getWidth() >= dp(200) && mapSlot.getHeight() >= dp(150));
+    }
+
+    private boolean canWindow() { return windowsAllowed() && slotFits() && !prefs.getBoolean("windowFailed", false); }
+
+    /** This page is still visible a while after opening the map, so Maps really is in its window. */
+    private void mapWorked() {
+        mapPending = false;
+        if (prefs.getInt("mapTakeovers", 0) != 0) prefs.edit().putInt("mapTakeovers", 0).apply();
+    }
 
     /** Puts Google Maps in its place on the page, or moves it back there. Never covers the page by itself. */
     private void showMap() {
@@ -218,7 +231,7 @@ public class MainActivity extends Activity {
     private void inWindow(Intent i) {
         int[] at = new int[2];
         mapSlot.getLocationOnScreen(at);
-        if (mapSlot.getWidth() < dp(200) || mapSlot.getHeight() < dp(150)) return;
+        if (mapSlot.getWidth() == 0) return;
         ActivityOptions o = ActivityOptions.makeBasic();
         o.setLaunchBounds(new Rect(at[0], at[1], at[0] + mapSlot.getWidth(), at[1] + mapSlot.getHeight()));
         // Android ignores this for a window that is already open. Closing it with its X and tapping Show map resets it.
@@ -226,7 +239,12 @@ public class MainActivity extends Activity {
         b.putInt("android.activity.windowingMode", 5); // freeform
         mapShownAt = SystemClock.elapsedRealtime();
         leaving = false;
-        try { startActivity(i, b); } catch (ActivityNotFoundException | SecurityException e) { note("The stereo could not open Google Maps."); }
+        mapPending = true;
+        ui.removeCallbacks(mapWorked);
+        ui.postDelayed(mapWorked, 8000);
+        try { startActivity(i, b); } catch (RuntimeException e) {
+            mapPending = false;
+            note("The stereo could not open Google Maps."); }
     }
 
     private void fullMap() {
@@ -239,17 +257,19 @@ public class MainActivity extends Activity {
         mapSlot.removeAllViews();
         LinearLayout l = box(true);
         l.setGravity(Gravity.CENTER);
-        boolean failed = windowsAllowed() && !canWindow();
-        TextView t = text(canWindow() ? "Google Maps" : failed ? "The map window didn't open. Restart the stereo, then tap Try again."
+        boolean small = !slotFits(), failed = !small && windowsAllowed() && !canWindow();
+        TextView t = text(canWindow() ? "Google Maps" : small ? "This screen is too small for the map window." : failed ? "The map window didn't open. Restart the stereo, then tap Try again."
                 : "To show Google Maps here: open Developer options,\nturn on “Enable freeform windows”, then restart the stereo.", 18, DIM, false);
         t.setSingleLine(false);
         t.setGravity(Gravity.CENTER);
         l.addView(t, lp(MATCH, WRAP, 0, dp(8)));
         LinearLayout keys = box(false);
         keys.setGravity(Gravity.CENTER);
-        if (canWindow()) keys.addView(button("Show map", v -> showMap()), lp(WRAP, WRAP, 0, dp(5)));
+        if (canWindow()) keys.addView(button("Show map", v -> {
+            if (launchIntent(GMAPS) == null) note("Google Maps is not installed on the stereo."); else showMap();
+        }), lp(WRAP, WRAP, 0, dp(5)));
         else {
-            keys.addView(failed ? button("Try again", v -> { prefs.edit().putBoolean("windowFailed", false).apply(); showMap(); })
+            if (!small) keys.addView(failed ? button("Try again", v -> { prefs.edit().putBoolean("windowFailed", false).putInt("mapTakeovers", 0).apply(); showMap(); })
                     : button("Developer options", v -> open(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))), lp(WRAP, WRAP, 0, dp(5)));
             keys.addView(button("Open Google Maps", v -> fullMap()), lp(WRAP, WRAP, 0, dp(5)));
         }
@@ -265,7 +285,7 @@ public class MainActivity extends Activity {
     }
 
     private void panelClosed() {
-        if (dialog != null || drawer != null) return;
+        if (dialog != null || drawer != null || asking) return;
         panel = false;
         if (!leaving) showMapSoon();
     }
@@ -873,6 +893,7 @@ public class MainActivity extends Activity {
 
     private void open(Intent i) {
         leaving = true;
+        leftAt = SystemClock.elapsedRealtime();
         ui.removeCallbacks(showMap);
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (ActivityNotFoundException | SecurityException e) { leaving = false; note("The stereo could not open that."); }
@@ -924,10 +945,17 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 31 && !has(Manifest.permission.BLUETOOTH_CONNECT)) l.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)) l.add(Manifest.permission.POST_NOTIFICATIONS);
         prefs.edit().putBoolean("asked", true).apply();
-        if (!l.isEmpty()) requestPermissions(l.toArray(new String[0]), 1);
+        if (l.isEmpty()) return;
+        asking = true; // keeps the map from opening over Android's question
+        if (started) panelOpen(); else panel = true;
+        requestPermissions(l.toArray(new String[0]), 1);
     }
 
-    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { startDrive(); }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        asking = false;
+        startDrive();
+        panelClosed();
+    }
 
     private void startDrive() {
         if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) return;
@@ -967,7 +995,13 @@ public class MainActivity extends Activity {
 
     /** The Back button or the X can close Google Maps; put it back, unless a list or another app is opening. */
     @Override public void onTopResumedActivityChanged(boolean top) {
-        if (top && started && !panel && !leaving && SystemClock.elapsedRealtime() - mapShownAt > 3000) showMapSoon();
+        long now = SystemClock.elapsedRealtime();
+        if (!top || !started) return;
+        if (leaving && now - leftAt > 1000) leaving = false; // back from something that never covered this page
+        if (panel || leaving || now - mapShownAt < 3000) return;
+        // If Maps keeps closing by itself, stop reopening it for a while. "Show map" still works.
+        if (now - reopenFrom > 60_000) { reopenFrom = now; reopened = 0; }
+        if (reopened++ < 5) showMapSoon();
     }
 
     @Override protected void onPause() {
@@ -979,8 +1013,14 @@ public class MainActivity extends Activity {
         DriveService.homeVisible = false;
         started = false;
         ui.removeCallbacks(showMap);
-        // Maps took the whole screen instead of its window: stop doing that, or Home could never be reached.
-        if (!leaving && SystemClock.elapsedRealtime() - mapShownAt < 2500) prefs.edit().putBoolean("windowFailed", true).apply();
+        // Something covered this page right after the map was opened. Once can be a call or the reverse camera; three
+        // times in a row means Maps takes the whole screen, and then Home could never be reached.
+        ui.removeCallbacks(mapWorked);
+        if (mapPending && !leaving) {
+            int n = prefs.getInt("mapTakeovers", 0) + 1;
+            prefs.edit().putInt("mapTakeovers", n).putBoolean("windowFailed", n >= 3).commit();
+        }
+        mapPending = false;
         ui.postDelayed(obdOff, 60_000); // lets FORScan and others use the adapter
         super.onStop();
     }
@@ -997,7 +1037,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (i.getBooleanExtra("panel", false)) return;
+        // Any app can start a home screen with broken extras, which would crash here on older Android.
+        try { if (i.getBooleanExtra("panel", false)) return; } catch (RuntimeException ignored) { }
         leaving = false;
         closeDialog();
         if (!closeDrawer()) panelClosed();

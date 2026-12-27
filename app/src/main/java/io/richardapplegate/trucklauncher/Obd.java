@@ -19,7 +19,8 @@ final class Obd {
     private static final long FRESH_MS = 3000; // then GPS speed takes over
 
     volatile String status = "Off";
-    private volatile int speed = NONE, coolant = NONE, fuel = NONE;
+    private volatile int speed = NONE, coolant = NONE;
+    private final FuelGauge fuel = new FuelGauge();
     private volatile double volts = Double.NaN;
     private volatile long speedAt, slowAt;
     private Worker worker;
@@ -39,10 +40,10 @@ final class Obd {
 
     int speedMph() { return SystemClock.elapsedRealtime() - speedAt < FRESH_MS ? speed : NONE; }
     int coolantF() { return slowFresh() ? coolant : NONE; }
-    int fuelPct() { return slowFresh() ? fuel : NONE; }
+    int fuelPct() { return slowFresh() ? fuel.percent() : NONE; }
     double volts() { return slowFresh() ? volts : Double.NaN; }
     private boolean slowFresh() { return SystemClock.elapsedRealtime() - slowAt < 20000; }
-    private void clear() { speed = coolant = fuel = NONE; volts = Double.NaN; speedAt = slowAt = -1000000; }
+    private void clear() { speed = coolant = NONE; volts = Double.NaN; speedAt = slowAt = -1000000; }
 
     private final class Worker extends Thread {
         final String address;
@@ -113,7 +114,7 @@ final class Obd {
                         int f = ObdParse.firstByte(ask("012F", 3000), "2F");
                         double b = ObdParse.volts(ask("ATRV", 3000));
                         coolant = c >= 0 ? ObdParse.coolantF(c) : NONE;
-                        fuel = f >= 0 ? ObdParse.fuelPct(f) : NONE;
+                        if (f >= 0) fuel.add(f * 100 / 255.0, SystemClock.elapsedRealtime());
                         volts = b;
                         if (c >= 0 || f >= 0 || !Double.isNaN(b)) slowAt = SystemClock.elapsedRealtime();
                     }

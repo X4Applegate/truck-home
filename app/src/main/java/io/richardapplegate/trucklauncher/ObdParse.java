@@ -31,5 +31,4 @@ final class ObdParse {
 
     static int mph(int kmh) { return (int) Math.round(kmh * 0.621371); }
     static int coolantF(int raw) { return (int) Math.round((raw - 40) * 9 / 5.0 + 32); }
-    static int fuelPct(int raw) { return (int) Math.round(raw * 100 / 255.0); }
 }

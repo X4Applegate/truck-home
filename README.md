@@ -33,7 +33,7 @@ gradle testReleaseUnitTest assembleRelease
 Optional files in the project folder, both ignored by git:
 
 - `signing.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, the release APK is unsigned and can't be installed. For a quick try, use `gradle assembleDebug`.
-- `places.txt` with one `Name|Address` per line. The briefcase button then shows a menu of work places.
+- `places.txt` with one `Name|Address` per line. Add `-PwithPlaces` to the build command and the briefcase button shows a menu of these places. **Don't share an APK built this way:** anyone who has it can read the addresses.
 
 After installing:
 
@@ -47,11 +47,13 @@ To go back, open the settings (sliders icon) and tap **Switch to another home sc
 ## Good to know
 
 - Android keeps the size of a window that is already open. If the map is the wrong size, close it with its X.
+- The fuel level is averaged over a few minutes, because fuel moves around in the tank while driving.
+- If Google Maps keeps taking the whole screen, Truck Home stops opening it by itself and shows a **Try again** button.
 - Google Maps shows more road with a smaller **Display size** in the stereo's settings.
 
 ## Privacy
 
-No ads, accounts or analytics. Addresses, miles and settings stay on the stereo. For weather, your position is rounded to about 1 km and sent to Open-Meteo. Searches and directions go to the Google Maps app. Android calls the music permission "notification access"; Truck Home uses it for media controls and does not read your notifications.
+No ads, accounts or analytics. Addresses, miles and settings stay on the stereo. Truck Home uses GPS for speed and miles, also while other apps are in front, and stops after about 20 minutes parked with the home screen hidden. For weather, your position is rounded to about 1 km and sent to Open-Meteo, which also sees the stereo's internet address. Searches and directions go to the Google Maps app. Android calls the music permission "notification access"; Truck Home uses it for media controls and does not read your notifications.
 
 ## Safety
 

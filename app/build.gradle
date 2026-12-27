@@ -1,13 +1,16 @@
 plugins { id 'com.android.application' }
 
 // Optional, both ignored by git: signing.properties (storeFile, storePassword, keyAlias, keyPassword)
-// and places.txt (work places for the briefcase button, one "Name|Address" per line).
+// and places.txt (work places for the briefcase button, one "Name|Address" per line). Places only go into the
+// app when asked for with -PwithPlaces, because anyone who gets that APK can read the addresses.
 def keyProps = new Properties()
 def keyFile = rootProject.file('signing.properties')
 if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
 
 def placesFile = rootProject.file('places.txt')
-def places = placesFile.exists() && !project.hasProperty('publicBuild') ? placesFile.readLines('UTF-8').findAll { it.contains('|') } : []
+def withPlaces = project.hasProperty('withPlaces')
+if (withPlaces && !placesFile.exists()) throw new GradleException('places.txt is missing')
+def places = withPlaces ? placesFile.readLines('UTF-8').findAll { it.contains('|') } : []
 def quote = { '"' + it.trim().replace('\\', '\\\\').replace('"', '\\"') + '"' }
 
 android {
@@ -17,8 +20,9 @@ android {
         applicationId 'io.richardapplegate.trucklauncher'
         minSdk 29
         targetSdk 33
-        versionCode 9
-        versionName "0.4.1"
+        versionCode 10
+        versionName "0.4.2"
+        if (withPlaces) versionNameSuffix "-private"
         buildConfigField 'String[]', 'WORK_PLACES', '{' + places.collect(quote).join(', ') + '}'
     }
     buildFeatures { buildConfig true }

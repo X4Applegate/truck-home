@@ -13,7 +13,6 @@ public class LogicTest {
         assertEquals(-1, ObdParse.firstByte("410DZZ", "0D"));
         assertEquals(194, ObdParse.coolantF(130));
         assertEquals(62, ObdParse.mph(100));
-        assertEquals(100, ObdParse.fuelPct(255));
         assertEquals(14.6, ObdParse.volts("14.6V\r\r"), 0.001);
         assertTrue(Double.isNaN(ObdParse.volts("?\r")));
     }
@@ -32,5 +31,29 @@ public class LogicTest {
         assertEquals("Rain", Weather.text(61));
         assertEquals("Freezing rain", Weather.text(66));
         assertEquals("Snow", Weather.text(75));
+    }
+    @Test public void fuelStaysSteadyWhileSloshing() {
+        FuelGauge g = new FuelGauge();
+        java.util.Random r = new java.util.Random(7);
+        long now = 0;
+        int changes = 0, last = FuelGauge.NONE;
+        assertEquals(FuelGauge.NONE, g.percent());
+        for (int i = 0; i < 600; i++, now += 6000) {            // one hour, 77% falling to 72%
+            double real = 77 - 5 * i / 600.0;
+            g.add(real + (r.nextDouble() - 0.5) * 16, now);     // sensor swings 8 points each way
+            int p = g.percent();
+            if (i > 40) { assertEquals(real, p, 4); if (last != FuelGauge.NONE && p != last) changes++; last = p; }
+        }
+        assertTrue("changed " + changes + " times", changes <= 12);
+    }
+    @Test public void fuelShowsAFillUp() {
+        FuelGauge g = new FuelGauge();
+        long now = 0;
+        for (int i = 0; i < 60; i++, now += 6000) g.add(20, now);
+        for (int i = 0; i < 25; i++, now += 6000) g.add(98, now); // filled with the key on: 2.5 minutes
+        assertEquals(98, g.percent());
+        now += 11 * 60_000;
+        for (int i = 0; i < 3; i++, now += 6000) g.add(50, now);  // after a long stop: right away
+        assertEquals(50, g.percent());
     }
 }
