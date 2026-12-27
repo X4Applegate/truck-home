@@ -473,12 +473,14 @@ public class MainActivity extends Activity {
     private View musicTab() {
         LinearLayout all = box(true);
         if (!musicAllowed) {
-            all.setGravity(Gravity.CENTER);
-            TextView t = text("To show and control your music, turn on\n“Truck Home music controls” on the next screen.", 18, Color.WHITE, false);
+            LinearLayout row = box(false);
+            TextView t = text("To show and control your music, turn on “Truck Home music controls” on the next screen.", 17, Color.WHITE, false);
             t.setSingleLine(false);
-            t.setGravity(Gravity.CENTER);
-            all.addView(t, lp(MATCH, WRAP, 0, dp(10)));
-            all.addView(button("Turn on music controls", v -> open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))), lp(WRAP, WRAP, 0, dp(6)));
+            t.setMaxLines(3);
+            row.addView(t, lp(0, WRAP, 1, dp(8)));
+            row.addView(button("Turn on", v -> open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))), lp(WRAP, WRAP, 0, dp(6)));
+            all.setGravity(Gravity.CENTER_VERTICAL);
+            all.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
             return all;
         }
         LinearLayout row = box(false);
