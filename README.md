@@ -22,7 +22,11 @@ A home screen for Android car stereos that keeps the **real Google Maps app** on
 
 It has been tested on one stereo (Eonon with Android 13, in a 2018 Ford F-150) and in the Android emulator. Other stereos may behave differently.
 
-## Build and install
+## Download
+
+Get the APK from the [latest release](https://github.com/X4Applegate/truck-home/releases/latest), open it on the stereo and allow the install. Then follow **After installing** below. This is an early version, so keep your old home screen installed.
+
+## Build it yourself
 
 You need JDK 17, Gradle 8.10 and the Android SDK (platform 35).
 
@@ -35,7 +39,7 @@ Optional files in the project folder, both ignored by git:
 - `signing.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, the release APK is unsigned and can't be installed. For a quick try, use `gradle assembleDebug`.
 - `places.txt` with one `Name|Address` per line. Add `-PwithPlaces` to the build command and the briefcase button shows a menu of these places. **Don't share an APK built this way:** anyone who has it can read the addresses.
 
-After installing:
+## After installing
 
 1. Press Home, choose **Truck Home**, then **Always**.
 2. Allow location, Bluetooth and notifications.
