@@ -8,3 +8,4 @@ local.properties
 places.txt
 *.apk
 local/
+__pycache__/

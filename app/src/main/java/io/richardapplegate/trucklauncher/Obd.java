@@ -1,3 +1,4 @@
+// Copyright 2026 Richard Applegate, https://github.com/X4Applegate/truck-home
 // SPDX-License-Identifier: Apache-2.0
 package io.richardapplegate.trucklauncher;
 
@@ -19,6 +20,16 @@ final class Obd {
     private static final long FRESH_MS = 3000; // then GPS speed takes over
 
     volatile String status = "Off";
+    /** The dashboard page: its values, and until when it wants them. */
+    static final Dash dash = new Dash();
+    static volatile long dashUntil;
+    /** Until when the truck card on the home page wants the tires. */
+    static volatile long tiresUntil;
+    /** How often asking for the tires upset the adapter. The card on the home page stays away from it after the second time. */
+    private static int tireTrouble;
+
+
+
     private volatile int speed = NONE, coolant = NONE;
     private final FuelGauge fuel = new FuelGauge();
     private volatile double volts = Double.NaN;
@@ -43,7 +54,7 @@ final class Obd {
     int fuelPct() { return slowFresh() ? fuel.percent() : NONE; }
     double volts() { return slowFresh() ? volts : Double.NaN; }
     private boolean slowFresh() { return SystemClock.elapsedRealtime() - slowAt < 20000; }
-    private void clear() { speed = coolant = NONE; volts = Double.NaN; speedAt = slowAt = -1000000; }
+    private void clear() { dash.forget(); speed = coolant = NONE; volts = Double.NaN; speedAt = slowAt = -1000000; }
 
     private final class Worker extends Thread {
         final String address;
@@ -64,7 +75,11 @@ final class Obd {
         /** Back on the home screen: try again now instead of waiting out the pause. */
         void wake() { synchronized (nap) { woken = true; nap.notifyAll(); } }
 
-        private void say(String s) { if (running) status = s; }
+        private void say(String s) {
+            if (!running) return;
+            if (!s.equals(status)) android.util.Log.i("TruckObd", s);
+            status = s;
+        }
 
         @Override public void run() {
             long wait = 5000;
@@ -100,34 +115,89 @@ final class Obd {
             socket = dev.createRfcommSocketToServiceRecord(SPP);
             if (!running) return;
             socket.connect();
-            for (String c : new String[]{"ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) ask(c, 4000);
+            for (String c : ObdParse.SETUP) ask(c, 4000);
             String first = ask("0100", 15000);
             if (!first.replace(" ", "").contains("4100")) throw new IOException("quiet");
             boolean live = false;
             try {
                 int n = 0;
                 while (running) {
-                    int v = ObdParse.firstByte(ask("010D", 3000), "0D");
+                    int v = ObdParse.firstByte(ask(live ? "010D1" : "010D", 3000), "0D"); // the 1: one answer is enough, so the adapter does not wait for more
+                    if (v < 0 && live) v = ObdParse.firstByte(ask("010D", 3000), "0D"); // now and then the truck skips one answer
+                    if (afterTires) { afterTires = false; if (v < 0) { tireTrouble++; dash.noTires(); } }
                     if (v >= 0) { speed = ObdParse.mph(v); speedAt = SystemClock.elapsedRealtime(); live = true; say("Live"); }
-                    if (n++ % 10 == 0) {
+                    // One of the slow ones per round, so the speed never has to wait for all three.
+                    int slow = n++ % 9;
+                    if (slow == 0) {
                         int c = ObdParse.firstByte(ask("0105", 3000), "05");
-                        int f = ObdParse.firstByte(ask("012F", 3000), "2F");
-                        double b = ObdParse.volts(ask("ATRV", 3000));
                         coolant = c >= 0 ? ObdParse.coolantF(c) : NONE;
-                        if (f >= 0) fuel.add(f * 100 / 255.0, SystemClock.elapsedRealtime());
-                        volts = b;
-                        if (c >= 0 || f >= 0 || !Double.isNaN(b)) slowAt = SystemClock.elapsedRealtime();
+                        if (c >= 0) slowAt = SystemClock.elapsedRealtime();
+                    } else if (slow == 3) {
+                        int f = ObdParse.firstByte(ask("012F", 3000), "2F");
+                        if (f >= 0) { fuel.add(f * 100 / 255.0, SystemClock.elapsedRealtime()); slowAt = SystemClock.elapsedRealtime(); }
+                    } else if (slow == 6) {
+                        volts = ObdParse.volts(ask("ATRV", 3000));
+                        if (!Double.isNaN(volts)) slowAt = SystemClock.elapsedRealtime();
                     }
                     if (v < 0 && SystemClock.elapsedRealtime() - speedAt > 15000) throw new IOException("truck stopped answering");
-                    Thread.sleep(400);
+                    boolean page = SystemClock.elapsedRealtime() < dashUntil;
+                    if (v >= 0 && !page && tireTrouble < 2 && SystemClock.elapsedRealtime() < tiresUntil && dash.tiresDue(SystemClock.elapsedRealtime())) tires();
+                    if (v < 0 || !page) { Thread.sleep(400); continue; }
+                    int rpm = ObdParse.twoBytes(ask("010C1", 3000), "0C");
+                    dash(n, v, rpm);
+                    Thread.sleep(40);
                 }
             } catch (IOException e) {
                 throw new IOException(live ? "live" : "dead");
             }
         }
 
+
+        private boolean afterTires;
+
+        /** All answers of one such round, or null when its first settings did not work. When the last ones don't, the adapter is started anew. */
+        private String[] round(String[] q) throws IOException, InterruptedException {
+            String[] a = new String[q.length];
+            boolean asked = false, there = true, back = true;
+            for (int i = 0; i < q.length; i++) {
+                a[i] = ask(q[i], 3000);
+                if (!q[i].startsWith("AT")) asked = true; else if (!a[i].contains("OK")) { if (asked) back = false; else there = false; }
+            }
+            if (back) return there ? a : null;
+            dash.noTires();
+            throw new IOException("header");
+        }
+
+        /** From the body computer, which answers under its own number. */
+        private void tires() throws IOException, InterruptedException {
+            long now = SystemClock.elapsedRealtime();
+            String[] a;
+            try { a = round(Dash.TIRE_ROUND); } catch (IOException e) { tireTrouble++; throw e; }
+            for (int i = 0; i < 4; i++) dash.tire(i, a == null ? -1 : ObdParse.fordTwo(a[2 + i], Dash.TIRE_IDS[i]), now);
+            afterTires = true;
+        }
+
+        /** One round for the dashboard page: two values in turn, and every third time what only the engine computer tells. */
+        private void dash(int round, int kmh, int rpm) throws IOException, InterruptedException {
+            long now = SystemClock.elapsedRealtime();
+            dash.set(Dash.SPEED, kmh * 0.621371, now);
+            if (rpm >= 0) dash.set(Dash.RPM, rpm / 4.0, now);
+            for (int i = 0; i < 2; i++) { int w = dash.next(); dash.answer(w, ask(Dash.question(w), 3000), SystemClock.elapsedRealtime()); }
+            if (round % 3 == 0) {
+                now = SystemClock.elapsedRealtime();
+                String[] a = round(Dash.ENGINE_ROUND);
+                if (a != null) { dash.gear(ObdParse.ford(a[1], "1E23"), ObdParse.ford(a[2], "1E12"), now); dash.set(Dash.TRANS, Dash.trans(a[3]), now); }
+            }
+            if (dash.tiresDue(now)) tires();
+            if (dash.codesDue(now)) dash.codes(Dash.codes(ask("03", 5000), "3"), Dash.codes(ask("07", 5000), "7"), Dash.codes(ask("0A", 5000), "A"), SystemClock.elapsedRealtime());
+        }
+
+
+
+
         /** Sends one command and reads up to the '>' prompt. Bluetooth reads have no timeout, so poll available(). */
         private String ask(String cmd, long timeoutMs) throws IOException, InterruptedException {
+            if (!ObdParse.allowed(cmd)) throw new IOException("not a reading question");
             InputStream in = socket.getInputStream();
             while (in.available() > 0) if (in.read() < 0) throw new IOException("closed");
             socket.getOutputStream().write((cmd + "\r").getBytes(StandardCharsets.US_ASCII));

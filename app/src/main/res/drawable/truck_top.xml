@@ -1,0 +1,5 @@
+<!-- Drawn for Truck Home: a pickup seen from above, front at the top. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="22dp" android:height="46dp" android:viewportWidth="22" android:viewportHeight="46">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M6,1 H16 Q20,1 20,6 V41 Q20,45 16,45 H6 Q2,45 2,41 V6 Q2,1 6,1 Z M5,13 L6.5,18 H15.5 L17,13 Q11,10.5 5,13 Z M5,26 V41 Q5,42 6,42 H16 Q17,42 17,41 V26 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,14 H2 V17 H0 Z M20,14 H22 V17 H20 Z"/>
+</vector>

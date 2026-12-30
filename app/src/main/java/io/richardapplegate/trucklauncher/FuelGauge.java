@@ -1,3 +1,4 @@
+// Copyright 2026 Richard Applegate, https://github.com/X4Applegate/truck-home
 // SPDX-License-Identifier: Apache-2.0
 package io.richardapplegate.trucklauncher;
 

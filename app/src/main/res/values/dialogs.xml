@@ -1,0 +1,4 @@
+<resources>
+    <style name="DialogDark" parent="android:Theme.Material.Dialog.Alert"><item name="android:colorAccent">#6FA8FF</item></style>
+    <style name="DialogLight" parent="android:Theme.Material.Light.Dialog.Alert"><item name="android:colorAccent">#1F5FD6</item></style>
+</resources>
